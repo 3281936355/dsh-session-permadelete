@@ -1,0 +1,49 @@
+{
+  "name": "dsh-session-eraser",
+  "version": "1.0.0",
+  "description": "Permanently delete a DSH session and the state derived from it.",
+  "license": "MIT",
+  "author": "3281936355",
+  "homepage": "https://github.com/3281936355/dsh-session-eraser#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3281936355/dsh-session-eraser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/3281936355/dsh-session-eraser/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "session",
+    "delete",
+    "privacy"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "assets",
+    "screenshots.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Delete sessions completely",
+    "description": "Choose “Delete session permanently…” at the bottom of any session row’s “⋯” menu. After confirmation, it removes that session and its hidden subagent or side conversations, plus their session logs, projection cache, workspace links, archive/pin markers, scheduled tasks targeting them, and image/file attachments not referenced by any other session record. Deletion is irreversible; files in the workspace, attachments still referenced by other session records, and DSH’s request-image cache are left alone. Supports only the local JSONL session store."
+  }
+}

@@ -1,0 +1,3 @@
+- insert:
+    - id: session-eraser
+      name: dsh-session-eraser
