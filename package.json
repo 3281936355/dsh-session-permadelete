@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-eraser",
   "version": "1.0.0",
-  "description": "Permanently delete a DSH session and the state derived from it.",
+  "description": "在 DSH 会话行菜单中永久删除会话，并清理日志、缓存、工作区关联、定时任务与未被其他会话引用的附件。",
   "license": "MIT",
   "author": "3281936355",
   "homepage": "https://github.com/3281936355/dsh-session-eraser#readme",
