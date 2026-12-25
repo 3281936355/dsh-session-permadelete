@@ -1,11 +1,11 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-session-eraser',
+  id: 'dsh-session-permadelete',
   factory(require) {
     const React = require('react');
     const z = require('zod');
 
-    const PACKAGE = 'dsh-session-eraser';
-    const NS = 'sessionEraser';
+    const PACKAGE = 'dsh-session-permadelete';
+    const NS = 'sessionPermadelete';
     const h = React.createElement;
 
     const zh = {
@@ -164,28 +164,28 @@ window.__ModuleLoader__.load({
     function createContribution() {
       const stringCodec = {
         mode: 'strict',
-        typeSymbol: 'dsh-session-eraser#SessionId',
+        typeSymbol: 'dsh-session-permadelete#SessionId',
         create: () => z.string(),
       };
       const resultCodec = {
         mode: 'strict',
-        typeSymbol: 'dsh-session-eraser#SessionEraserResult',
+        typeSymbol: 'dsh-session-permadelete#SessionPermadeleteResult',
         create: () => z.unknown(),
       };
       return {
         package: PACKAGE,
         descriptors: [
           {
-            id: `${PACKAGE}#sessionEraser/plan`,
-            service: 'sessionEraser', namespace: 'sessionEraser', method: 'plan',
+            id: `${PACKAGE}#sessionPermadelete/plan`,
+            service: 'sessionPermadelete', namespace: 'sessionPermadelete', method: 'plan',
             description: 'Inspect what deleting one Session would remove, without changing anything.',
             invocation: { kind: 'direct' },
             parameters: [{ name: 'sessionId', wire: 'sessionId', source: 'json', codec: stringCodec }],
             result: resultCodec,
           },
           {
-            id: `${PACKAGE}#sessionEraser/erase`,
-            service: 'sessionEraser', namespace: 'sessionEraser', method: 'erase',
+            id: `${PACKAGE}#sessionPermadelete/erase`,
+            service: 'sessionPermadelete', namespace: 'sessionPermadelete', method: 'erase',
             description: 'Permanently delete one Session and the state derived from it.',
             invocation: { kind: 'direct' },
             parameters: [{ name: 'sessionId', wire: 'sessionId', source: 'json', codec: stringCodec }],
@@ -475,7 +475,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['remote', 'slots', 'contextMenus', 'locale'],
       async apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'session-eraser: dictionaries');
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'session-permadelete: dictionaries');
         const t = ctx.locale.bind(NS);
         const contribution = createContribution();
         await ctx.remote.$mount(contribution);
@@ -485,8 +485,8 @@ window.__ModuleLoader__.load({
             // Dynamic Remote namespaces are services in their own right. They
             // mount after $mount() and are resolved by ctx.get() here because
             // they cannot be listed in this plugin's initial inject array.
-            const namespace = ctx.get('remote.sessionEraser');
-            if (!namespace) return { ok: false, message: 'sessionEraser Remote namespace is unavailable' };
+            const namespace = ctx.get('remote.sessionPermadelete');
+            if (!namespace) return { ok: false, message: 'sessionPermadelete Remote namespace is unavailable' };
             const result = await namespace[method](...args);
             if (result.ok) return { ok: true, value: result.value };
             return { ok: false, message: result.error?.message || String(result.error) };
@@ -514,28 +514,28 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
           name: 'contextMenu.icon',
-          key: 'sessionEraser.trash',
+          key: 'sessionPermadelete.trash',
         }, TrashIcon));
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
-          id: 'session-eraser.dialog',
+          id: 'session-permadelete.dialog',
           order: 100,
           inject: () => ({ ui, t }),
         }, EraserDialog));
 
         ctx.effect(() => ctx.contextMenus.register({
-          id: 'sessionEraser.delete',
+          id: 'sessionPermadelete.delete',
           target: 'session',
           order: 700,
           resolve: (target) => [{
-            id: 'sessionEraser.delete',
+            id: 'sessionPermadelete.delete',
             label: t('menu.delete'),
-            icon: { key: 'sessionEraser.trash' },
+            icon: { key: 'sessionPermadelete.trash' },
             separatorBefore: true,
             run: () => { ui.open(target.sessionId, target.displayTitle); },
           }],
-        }), 'session-eraser: session menu');
+        }), 'session-permadelete: session menu');
       },
     };
   },

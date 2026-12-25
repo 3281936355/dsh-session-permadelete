@@ -14,7 +14,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 
 /** Human-readable plugin name used by Loader diagnostics. */
-export const name = 'dsh-session-eraser'
+export const name = 'dsh-session-permadelete'
 
 /** Services the Host half needs before it can expose a Remote. */
 export const inject = ['sessionPersistence', 'agents', 'sessions']
@@ -708,8 +708,8 @@ class SessionEraser {
     this.host = host
     this.typertRemote = Object.freeze({
       service: this,
-      serviceKey: 'sessionEraser',
-      namespace: 'sessionEraser',
+      serviceKey: 'sessionPermadelete',
+      namespace: 'sessionPermadelete',
     })
   }
 
@@ -746,7 +746,7 @@ Object.defineProperty(SessionEraser.prototype, REMOTE_METHODS, {
 export function apply(ctx) {
   const host = createHost(ctx)
   const service = new SessionEraser(ctx, host)
-  ctx.provide('sessionEraser', service)
+  ctx.provide('sessionPermadelete', service)
   // A newly installed bundle can join the client graph after the page already
   // has its boot manifest. Re-publish the graph once this Host half is active
   // so connected pages can pick up the Client half without restarting DSH.
