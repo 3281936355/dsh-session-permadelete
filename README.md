@@ -37,7 +37,7 @@
 
 - 需要 DSH `0.4.0-rc.2` 或更高的 `0.4.x`（`engines.dsh = ^0.4.0-rc.2`）；0.3 及更早版本不会加载这个版本。
 - 仅支持 `sessionPersistence.capabilities().delete === true` 的会话存储后端。随 DSH 提供的 JSONL 后端支持删除；SQLite 后端目前不支持，会被拒绝且不会改文件。
-- 会话日志删除、写入锁、子会话级联、工作区/归档/置顶引用清理由 `workspaceRegistry.deleteSession()` 负责。运行中的普通 Agent 仍需要先通过 AgentLoop 的 `agentLoop.lifecycle(<session-id>)` 生命周期 effect 释放写入句柄；这个内部名称基于 DSH 0.4.0-rc.2。如果未来的 0.4.x 改变该名称，插件会在**删除日志之前**停止并提示重启 DSH，不会留下半删除会话。
+- 会话日志删除、写入锁、子会话级联、工作区/归档/置顶引用清理由 `workspaceRegistry.deleteSession()` 负责。仍在内存中存活的普通 Agent（包括空闲但打开的会话）仍需要先通过 AgentLoop 的 `agentLoop.lifecycle(<session-id>)` 生命周期 effect 释放写入句柄；这个内部名称基于 DSH 0.4.0-rc.2。如果未来的 0.4.x 改变该名称，插件会在**删除日志之前**停止并提示重启 DSH，不会留下半删除会话。
 - 会话删除是不可恢复的，没有回收站。
 - 另一个已打开会话中尚未发送的附件草稿不会出现在任何会话记录里；如果它与被删会话共用同一内容哈希，清理后请在草稿中重新上传该文件。插件只能依据其他会话的已记录事件与内存事件判断附件是否仍被引用。
 - 不建议把本插件用于共享给不可信成员的部署；删除入口只应提供给所有者。
@@ -52,7 +52,7 @@
 
 - Host 入口 `index.js` 不依赖已安装的 `@deepseek-ai/*` npm 包，因而可以作为无构建的本地 bundle / GitHub 源插件运行。
 - 由于 DSH 的 Remote 通常由 Typert 编译器生成，本地 JavaScript 插件在 `client.js` 里手写了与 Host `@Remote` 标记等价的 strict descriptor；Host 端在 0.4.0-rc.2 中走 Gateway 的 SRC 发现路径，Client 使用 `remote:sessionPermadelete` 关联服务键。
-- 清理顺序：读取并规划 → 归档根会话（让界面清空当前视图）→ 释放运行中的 Agent → 采集附件引用并与其他会话比对 → `workspaceRegistry.deleteSession()`（停止任务、加写锁、删除会话日志、清理工作区/归档/置顶引用）→ 清理剩余定时任务、投影缓存与独占附件 → 通知客户端移除。
+- 清理顺序：读取并规划 → 归档根会话（让界面清空当前视图）→ 释放内存中存活的 Agent → 采集附件引用并与其他会话比对 → `workspaceRegistry.deleteSession()`（停止任务、加写锁、删除会话日志、清理工作区/归档/置顶引用）→ 清理剩余定时任务、投影缓存与独占附件 → 通知客户端移除。
 - 访问范围：读取会话日志、投影缓存和附件引用；删除相关会话数据与独占附件；读取 `DSH_HOME` 定位本地文件。不发起网络请求，不写入工作区里的业务文件。
 
 ## English
@@ -61,7 +61,7 @@ Permanently delete a local JSONL DSH session from its **⋯** menu with **Delete
 
 This plugin requires **DSH 0.4.0-rc.2 or later within 0.4.x** (`engines.dsh: ^0.4.0-rc.2`). It is listed on the [DSH plugin marketplace](https://awesome-dsh-plugin.com/p/3281936355/dsh-session-permadelete/); install it from the marketplace or with `dsh plugin --profile <profile> add github:3281936355/dsh-session-permadelete`.
 
-Session history deletion, write locks, subagent/side-conversation cascading, and workspace/archive/pin cleanup are handled by DSH's official `workspaceRegistry.deleteSession()` API. A delete-capable persistence backend is required (the shipped JSONL backend supports it; SQLite currently does not). Stopping an ordinary live Agent before the official deletion still relies on AgentLoop's internal `agentLoop.lifecycle(<session-id>)` effect name in DSH 0.4.0-rc.2; if a later 0.4.x changes that name, the plugin stops before deleting any logs and asks for a restart instead of leaving a half-deleted session.
+Session history deletion, write locks, subagent/side-conversation cascading, and workspace/archive/pin cleanup are handled by DSH's official `workspaceRegistry.deleteSession()` API. A delete-capable persistence backend is required (the shipped JSONL backend supports it; SQLite currently does not). Releasing an ordinary live Agent before the official deletion — including an idle but still-open session — still relies on AgentLoop's internal `agentLoop.lifecycle(<session-id>)` effect name in DSH 0.4.0-rc.2; if a later 0.4.x changes that name, the plugin stops before deleting any logs and asks for a restart instead of leaving a half-deleted session.
 
 The plugin leaves workspace files, independent forks, attachments still referenced by other session records, DSH's request-image cache, and other plugins' private data untouched. Deletion is irreversible. Attachments held only in another open session's unsent draft are not visible to the Host and may need to be re-uploaded if the content hash is shared. It reads session logs, projection cache and attachment references, deletes the related session data and exclusive attachments, and reads `DSH_HOME` to locate local files; it makes no network requests and writes no workspace business files.
 

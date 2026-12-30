@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2 — 2026-12-31
+
+- Explain common official deletion failures (a session still owned by another
+  DSH process, release timeout, unsupported store, or a hidden conversation)
+  with actionable messages instead of raw English errors.
+- Clarify that live-Agent release also covers idle sessions that are still
+  open in memory, and refresh stale documentation comments.
+
 ## 1.1.1 — 2026-12-31
 
 - Add dependency-free release checks and a CI workflow for manifest, helper

@@ -1,12 +1,12 @@
 /**
  * Permanent Session deletion for the local DSH profile.
  *
- * The shipped Session persistence seam intentionally has no delete API. This
- * plugin therefore removes the current JSONL generation directory after the
- * owning Agent has been torn down through the same Cordis lifecycle effect
- * that owns it, then clears the Session's cached projections, workspace
- * membership, archive/pin markers, scheduled deliveries, and content-addressed
- * attachments that no remaining Session references.
+ * DSH 0.4's `workspaceRegistry.deleteSession()` owns stored-history removal,
+ * write locks, subagent/side-conversation cascading, and workspace/archive/pin
+ * references. This plugin stops live Agents first (including idle open ones),
+ * then additionally clears projection caches, schedules that still target the
+ * removed Sessions, and content-addressed attachments that no remaining
+ * Session references.
  */
 
 import { promises as fs } from 'node:fs'
@@ -27,6 +27,24 @@ const PAGE_SIZE = 200
 
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Turn DSH's coded deletion failures into actionable user-facing text. */
+function deletionErrorMessage(error) {
+  switch (error?.name) {
+    case 'WorkspaceUnknownSessionError':
+      return '会话不存在，可能已经被删除。'
+    case 'WorkspaceSessionDeleteOriginError':
+      return '子代理或侧聊会话只能随创建它的会话一起删除。'
+    case 'WorkspaceSessionDeleteUnsupportedError':
+      return '当前 DSH 会话存储不支持永久删除。'
+    case 'WorkspaceSessionReleaseTimeoutError':
+      return '等待内存中的会话停止超时；停止操作仍在继续，请稍后重试，或重启 DSH 后重试。'
+    case 'SessionAlreadyOwnedError':
+      return '会话仍被另一个 DSH 进程占用；请先关闭占用它的 DSH 窗口后重试。'
+    default:
+      return errorMessage(error)
+  }
 }
 
 function resolveDshHome() {
@@ -323,11 +341,11 @@ async function disposeLiveAgent(ctx, sessionId) {
   if (agent === undefined) return false
   const lifecycle = findAgentLifecycle(ctx, sessionId)
   if (lifecycle === undefined) {
-    throw new Error('当前 DSH 的 Agent 生命周期接口已变化，无法安全停止运行中的会话。请重启 DSH 后重试。')
+    throw new Error('当前 DSH 的 Agent 生命周期接口已变化，无法安全停止仍在内存中的会话。请重启 DSH 后重试。')
   }
   await lifecycle()
   if (ctx.agents.get(sessionId) !== undefined || ctx.sessions.get(sessionId) !== undefined) {
-    throw new Error('运行中的会话未能正常停止，未删除任何文件。')
+    throw new Error('仍在内存中的会话未能正常停止，未删除任何文件。')
   }
   return true
 }
@@ -634,7 +652,7 @@ function createHost(ctx) {
         // Restore the pre-call archive/pin state for any Session that survived.
         await rollbackArchive()
         if (removedIds.length === 0) {
-          return { ok: false, code: 'delete-failed', message: `会话删除失败：${errorMessage(deleteError)}` }
+          return { ok: false, code: 'delete-failed', message: `会话删除失败：${deletionErrorMessage(deleteError)}` }
         }
         // A partial deletion can remove descendants before the root fails.
         summary.sessions = removedIds.length
@@ -652,7 +670,7 @@ function createHost(ctx) {
         return {
           ok: false,
           code: 'partial-failure',
-          message: `会话删除只完成了一部分：${errorMessage(deleteError)}`,
+          message: `会话删除只完成了一部分：${deletionErrorMessage(deleteError)}`,
           summary,
           removedSessionIds: removedIds,
           warnings,

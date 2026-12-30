@@ -68,7 +68,7 @@ await check('host helper invariants', async () => {
   const tempDir = mkdtempSync(path.join(tmpdir(), 'dsh-session-permadelete-check-'))
   try {
     const hostCopy = path.join(tempDir, 'host.mjs')
-    const source = `${read('index.js')}\nexport { collectAttachmentDetails, mergeAttachmentDetails, isSafeStoredName, deletionSet, createHost }\n`
+    const source = `${read('index.js')}\nexport { collectAttachmentDetails, mergeAttachmentDetails, isSafeStoredName, deletionSet, deletionErrorMessage, createHost }\n`
     writeFileSync(hostCopy, source, 'utf8')
     const host = await import(pathToFileURL(hostCopy).href)
 
@@ -113,6 +113,16 @@ await check('host helper invariants', async () => {
       { id: 'fork-child', parentSession: 'fork', origin: 'subagent', isSeeded: false },
     ]
     assert.deepEqual(host.deletionSet('root', headers), ['root', 'sub', 'side', 'nested'])
+
+    assert.equal(
+      host.deletionErrorMessage({ name: 'SessionAlreadyOwnedError', message: 'raw' }),
+      '会话仍被另一个 DSH 进程占用；请先关闭占用它的 DSH 窗口后重试。',
+    )
+    assert.match(
+      host.deletionErrorMessage({ name: 'WorkspaceSessionReleaseTimeoutError', message: 'raw' }),
+      /等待内存中的会话停止超时/,
+    )
+    assert.equal(host.deletionErrorMessage(new Error('raw failure')), 'raw failure')
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
   }
