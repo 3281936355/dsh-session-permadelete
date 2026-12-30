@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -65,7 +65,7 @@ await check('host helper invariants', async () => {
   const tempDir = mkdtempSync(path.join(tmpdir(), 'dsh-session-permadelete-check-'))
   try {
     const hostCopy = path.join(tempDir, 'host.mjs')
-    const source = `${read('index.js')}\nexport { collectAttachmentDetails, mergeAttachmentDetails, isSafeStoredName, deletionSet }\n`
+    const source = `${read('index.js')}\nexport { collectAttachmentDetails, mergeAttachmentDetails, isSafeStoredName, deletionSet, createHost }\n`
     writeFileSync(hostCopy, source, 'utf8')
     const host = await import(pathToFileURL(hostCopy).href)
 
@@ -112,6 +112,175 @@ await check('host helper invariants', async () => {
     assert.deepEqual(host.deletionSet('root', headers), ['root', 'sub', 'side', 'nested'])
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
+  }
+})
+
+await check('host erase orchestration', async () => {
+  const tempRoot = mkdtempSync(path.join(tmpdir(), 'dsh-session-permadelete-host-'))
+  const previousHome = process.env.DSH_HOME
+  try {
+    process.env.DSH_HOME = tempRoot
+    const hostCopy = path.join(tempRoot, 'host.mjs')
+    writeFileSync(hostCopy, `${read('index.js')}\nexport { createHost }\n`, 'utf8')
+    const host = await import(pathToFileURL(hostCopy).href)
+
+    const rootId = 'session-root'
+    const subagentId = 'session-subagent'
+    const sideId = 'session-side'
+    const otherId = 'session-other'
+    const imageOnly = 'a'.repeat(64)
+    const fileOnly = 'b'.repeat(64)
+    const sharedImage = 'c'.repeat(64)
+    const headers = {
+      [rootId]: { id: rootId, isSeeded: false, createdAt: 1 },
+      [subagentId]: { id: subagentId, isSeeded: false, createdAt: 2, parentSession: rootId, origin: 'subagent' },
+      [sideId]: { id: sideId, isSeeded: false, createdAt: 3, parentSession: rootId, origin: 'side' },
+      [otherId]: { id: otherId, isSeeded: false, createdAt: 4 },
+    }
+    const snapshots = new Map(Object.entries(headers).map(([id, header]) => [id, {
+      header, eventCount: 1, sizeBytes: 100,
+    }]))
+    const imageRef = hash => ({ type: 'image', attachment: {
+      attachmentId: `sha256:${hash}`, mediaType: 'image/png', bytes: 10, width: 2, height: 2,
+    } })
+    const fileRef = { type: 'file', attachment: {
+      attachmentId: `sha256:${fileOnly}`, bytes: 20, name: 'report.txt',
+    } }
+    const events = new Map([
+      [rootId, [{ type: 'user/message', data: { content: [imageRef(imageOnly), imageRef(sharedImage)] } }]],
+      [subagentId, []],
+      [sideId, [{ type: 'user/message', data: { content: [fileRef] } }]],
+      [otherId, [{ type: 'user/message', data: { content: [imageRef(sharedImage)] } }]],
+    ])
+    const persistence = {
+      capabilities: () => ({ delete: true }),
+      list: async () => [...snapshots.values()],
+      stat: async id => snapshots.get(id),
+      open: async id => {
+        if (!snapshots.has(id)) throw new Error(`missing session ${id}`)
+        return {
+          read: async (offset = 0, length = 1000) => {
+            const all = events.get(id) ?? []
+            const slice = all.slice(offset, offset + length)
+            return { events: slice }
+          },
+          close: async () => {},
+        }
+      },
+    }
+    const agents = { get: () => undefined }
+    const sessions = { get: () => undefined }
+    const archived = new Set()
+    const pinned = new Set([rootId])
+    const workspaceCalls = { archive: [], delete: [] }
+    const workspaceEntity = {
+      get sessionIds() { return workspaceEntityState.members },
+    }
+    const workspaceEntityState = { members: [rootId, otherId] }
+    const workspaceRegistry = {
+      get archivedSessionIds() { return [...archived] },
+      get pinnedSessionIds() { return [...pinned] },
+      list: () => [workspaceEntity],
+      archiveSession: async (id, options) => {
+        workspaceCalls.archive.push({ id, options })
+        archived.add(id)
+        pinned.delete(id)
+      },
+      unarchiveSession: async id => { archived.delete(id) },
+      pinSession: async id => { pinned.add(id) },
+      deleteSession: async id => {
+        workspaceCalls.delete.push(id)
+        const gone = [rootId, subagentId, sideId]
+        for (const member of gone) {
+          snapshots.delete(member)
+          archived.delete(member)
+          pinned.delete(member)
+        }
+        workspaceEntityState.members = workspaceEntityState.members.filter(member => !gone.includes(member))
+        return gone
+      },
+    }
+    let scheduleTasks = [
+      { id: 'task-root', title: 'Root task', target: { kind: 'session', sessionId: rootId }, status: 'active' },
+      { id: 'task-side', title: 'Side task', target: { kind: 'session', sessionId: sideId }, status: 'paused' },
+      { id: 'task-other', title: 'Other task', target: { kind: 'session', sessionId: otherId }, status: 'active' },
+      { id: 'task-new', title: 'New target', target: { kind: 'new' }, status: 'active' },
+    ]
+    const schedule = {
+      catalog: async () => scheduleTasks.map(task => ({ ...task })),
+      edit: async request => {
+        if (request.action === 'delete') {
+          scheduleTasks = scheduleTasks.filter(task => task.id !== request.id)
+          return { id: request.id, deleted: true }
+        }
+        return { id: request.id }
+      },
+    }
+    const emitted = []
+    const ctx = {
+      agents,
+      sessions,
+      sessionPersistence: persistence,
+      workspaceRegistry,
+      schedule,
+      get: name => ({ sessionPersistence: persistence, agents, sessions, workspaceRegistry, schedule })[name],
+      emit: (name, value) => { emitted.push([name, value]) },
+    }
+
+    const attachments = path.join(tempRoot, 'attachments', 'v1')
+    const writeFixture = (relative, value = 'fixture') => {
+      const file = path.join(attachments, relative)
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, value)
+      return file
+    }
+    const imageOnlyPath = writeFixture(path.join('objects', imageOnly.slice(0, 2), imageOnly))
+    const sharedImagePath = writeFixture(path.join('objects', sharedImage.slice(0, 2), sharedImage))
+    const fileAliasPath = writeFixture(path.join('files', fileOnly.slice(0, 2), fileOnly, 'report.txt'))
+    const fileObjectPath = writeFixture(path.join('file-objects', fileOnly.slice(0, 2), fileOnly))
+    const cacheDir = path.join(tempRoot, 'storages', 'session_projcache', 'sessions')
+    mkdirSync(cacheDir, { recursive: true })
+    const cachePath = path.join(cacheDir, `${rootId}.json`)
+    writeFileSync(cachePath, '{}')
+
+    const pluginHost = host.createHost(ctx)
+    const plan = await pluginHost.buildPlan(rootId)
+    assert.equal(plan.canDelete, true)
+    assert.equal(plan.hiddenDescendants, 2)
+    assert.equal(plan.scheduleCount, 2)
+    assert.equal(plan.attachmentCount, 3)
+
+    const result = await pluginHost.erase(rootId)
+    assert.equal(result.ok, true, JSON.stringify(result))
+    assert.deepEqual(Array.from(result.removedSessionIds), [rootId, subagentId, sideId])
+    assert.equal(result.summary.sessions, 3)
+    assert.equal(result.summary.hiddenDescendants, 2)
+    assert.equal(result.summary.schedules, 2)
+    assert.equal(result.summary.attachments, 2)
+    assert.equal(result.summary.cacheFiles, 1)
+    assert.equal(workspaceCalls.archive.length, 1)
+    assert.equal(workspaceCalls.archive[0].id, rootId)
+    assert.equal(workspaceCalls.archive[0].options.stopActivity, true)
+    assert.deepEqual(workspaceCalls.delete, [rootId])
+    assert.deepEqual(workspaceEntityState.members, [otherId])
+    assert.equal(archived.size, 0)
+    assert.equal(pinned.size, 0)
+    assert.deepEqual([...snapshots.keys()], [otherId])
+    assert.deepEqual(scheduleTasks.map(task => task.id), ['task-other', 'task-new'])
+    assert.equal(existsSync(imageOnlyPath), false)
+    assert.equal(existsSync(sharedImagePath), true)
+    assert.equal(existsSync(fileAliasPath), false)
+    assert.equal(existsSync(fileObjectPath), false)
+    assert.equal(existsSync(cachePath), false)
+    assert.deepEqual(emitted.map(([name, value]) => `${name}:${value}`).sort(), [
+      `api-session/removed:${rootId}`,
+      `api-session/removed:${subagentId}`,
+      `api-session/removed:${sideId}`,
+    ].sort())
+  } finally {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    rmSync(tempRoot, { recursive: true, force: true })
   }
 })
 

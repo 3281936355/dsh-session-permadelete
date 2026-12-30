@@ -4,6 +4,8 @@
 
 - Add dependency-free release checks and a CI workflow for manifest, helper
   logic, client registration surface, and sensitive-data hygiene.
+- Cover the Host erase orchestration with a mock-service test for official
+  deletion, exclusive attachment cleanup, schedules, cache, and notifications.
 - Add a cleaned-up screenshot of the session menu to the README and marketplace
   gallery.
 
