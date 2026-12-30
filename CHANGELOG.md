@@ -7,6 +7,7 @@
   ids, and missing sessions are rejected before any workspace mutation.
 - Clarify the plugin-manager descriptions for delete-capable session stores and
   document the release checks in both READMEs.
+- Add the GitHub Actions CI status badge to both READMEs.
 
 ## 1.1.4 — 2026-12-31
 

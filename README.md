@@ -1,5 +1,7 @@
 # dsh-session-permadelete
 
+[![CI](https://github.com/3281936355/dsh-session-permadelete/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/3281936355/dsh-session-permadelete/actions/workflows/ci.yml)
+
 为 DeepSeek Harness 增加真正的「永久删除会话」。DSH 自带的归档只把会话从列表里隐藏，日志仍然留在磁盘上；这个插件会在确认后删除会话本身。
 
 已上架 [DSH 插件市场](https://awesome-dsh-plugin.com/zh/p/3281936355/dsh-session-permadelete/)；需要 **DSH 0.4.0-rc.2 或更高的 0.4.x**。

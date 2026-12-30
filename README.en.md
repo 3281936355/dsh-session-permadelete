@@ -1,5 +1,7 @@
 # dsh-session-permadelete
 
+[![CI](https://github.com/3281936355/dsh-session-permadelete/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/3281936355/dsh-session-permadelete/actions/workflows/ci.yml)
+
 Add true permanent session deletion to DeepSeek Harness. DSH's built-in archive only hides a session from the list while its log remains on disk; this plugin deletes the session itself after confirmation.
 
 Listed on the [DSH plugin marketplace](https://awesome-dsh-plugin.com/p/3281936355/dsh-session-permadelete/). Requires **DSH 0.4.0-rc.2 or later within 0.4.x**.
