@@ -5,6 +5,8 @@
 - Cover Host failure handling with release checks: lock conflicts roll back
   archive/pin state without deleting data, and unsupported backends, invalid
   ids, and missing sessions are rejected before any workspace mutation.
+- Clarify the plugin-manager descriptions for delete-capable session stores and
+  document the release checks in both READMEs.
 
 ## 1.1.4 — 2026-12-31
 

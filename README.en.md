@@ -57,6 +57,14 @@ The entry is shown only on ordinary session rows. When you delete the session yo
 - Cleanup order: read and plan → archive the root session (so the UI clears the current view) → release live Agents → collect attachment references and compare them with other sessions → `workspaceRegistry.deleteSession()` (stops tasks, takes write locks, deletes logs, clears workspace/archive/pin references) → remove remaining schedules, then compare attachment references with still-open sessions again → clean the projection cache and exclusive attachments → notify the Client to remove the rows.
 - Access scope: reads session logs, projection cache, and attachment references; deletes the related session data and exclusive attachments; reads `DSH_HOME` to locate local files. It makes no network requests and does not write workspace business files.
 
+## Development checks
+
+`scripts/check.mjs` is the dependency-free release check (run with Node.js 22, the same version CI uses). It covers the manifest and screenshots, JavaScript syntax, Host helpers, erase orchestration and failure rollback, the Client registration surface, and sensitive-data hygiene. It runs from the repository only, is not included in the published package, and is excluded from the marketplace capability scan.
+
+```sh
+node scripts/check.mjs
+```
+
 ## License
 
 [MIT](LICENSE)
