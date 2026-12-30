@@ -23,6 +23,9 @@
   "engines": {
     "dsh": "^0.4.0-rc.2"
   },
+  "scripts": {
+    "test": "node scripts/check.mjs"
+  },
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -38,6 +41,7 @@
     "icon.svg",
     "assets",
     "screenshots.json",
+    "scripts",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

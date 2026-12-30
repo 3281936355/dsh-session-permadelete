@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add dependency-free release checks and a CI workflow for manifest, helper
+  logic, client registration surface, and sensitive-data hygiene.
+
 ## 1.1.0 — 2026-12-30
 
 - Require DSH `^0.4.0-rc.2` and use the official
