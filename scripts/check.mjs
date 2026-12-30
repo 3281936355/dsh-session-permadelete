@@ -312,6 +312,108 @@ await check('host erase orchestration', async () => {
   }
 })
 
+await check('host failure handling', async () => {
+  const tempRoot = mkdtempSync(path.join(tmpdir(), 'dsh-session-permadelete-fail-'))
+  const previousHome = process.env.DSH_HOME
+  try {
+    process.env.DSH_HOME = tempRoot
+    const hostCopy = path.join(tempRoot, 'host.mjs')
+    writeFileSync(hostCopy, `${read('index.js')}\nexport { createHost }\n`, 'utf8')
+    const host = await import(pathToFileURL(hostCopy).href)
+
+    const rootId = 'session-locked'
+    const header = { id: rootId, isSeeded: false, createdAt: 1 }
+    const snapshots = new Map([[rootId, { header, eventCount: 0, sizeBytes: 0 }]])
+    let deleteSupported = true
+    const persistence = {
+      capabilities: () => ({ delete: deleteSupported }),
+      list: async () => [...snapshots.values()],
+      stat: async id => snapshots.get(id),
+      open: async id => {
+        if (!snapshots.has(id)) throw new Error(`missing session ${id}`)
+        return { read: async () => ({ events: [] }), close: async () => {} }
+      },
+    }
+    const agents = { get: () => undefined }
+    const sessions = { get: () => undefined, list: () => [] }
+    const archived = new Set()
+    const pinned = new Set([rootId])
+    const calls = { archive: 0, unarchive: 0, pin: 0, delete: 0 }
+    const workspaceRegistry = {
+      get archivedSessionIds() { return [...archived] },
+      get pinnedSessionIds() { return [...pinned] },
+      list: () => [{ sessionIds: [rootId] }],
+      archiveSession: async id => {
+        calls.archive++
+        archived.add(id)
+        pinned.delete(id)
+      },
+      unarchiveSession: async id => { calls.unarchive++; archived.delete(id) },
+      pinSession: async id => { calls.pin++; pinned.add(id) },
+      deleteSession: async () => {
+        calls.delete++
+        throw Object.assign(new Error('session is already owned'), { name: 'SessionAlreadyOwnedError' })
+      },
+    }
+    const schedule = {
+      catalog: async () => [],
+      edit: async () => { throw new Error('unexpected schedule edit') },
+    }
+    const ctx = {
+      agents,
+      sessions,
+      sessionPersistence: persistence,
+      workspaceRegistry,
+      schedule,
+      get: name => ({ sessionPersistence: persistence, agents, sessions, workspaceRegistry, schedule })[name],
+      emit: () => {},
+    }
+    const pluginHost = host.createHost(ctx)
+
+    const plan = await pluginHost.buildPlan(rootId)
+    assert.equal(plan.canDelete, true)
+    const failed = await pluginHost.erase(rootId)
+    assert.equal(failed.ok, false)
+    assert.equal(failed.code, 'delete-failed')
+    assert.match(failed.message, /另一个 DSH 进程/)
+    assert.equal(calls.archive, 1)
+    assert.equal(calls.delete, 1)
+    assert.equal(calls.unarchive, 1)
+    assert.deepEqual([...archived], [])
+    assert.deepEqual([...pinned], [rootId])
+    assert.equal(snapshots.has(rootId), true)
+
+    deleteSupported = false
+    const blockedPlan = await pluginHost.buildPlan(rootId)
+    assert.equal(blockedPlan.exists, true)
+    assert.equal(blockedPlan.canDelete, false)
+    assert.equal(blockedPlan.blockCode, 'unsupported-backend')
+    const blocked = await pluginHost.erase(rootId)
+    assert.equal(blocked.ok, false)
+    assert.equal(blocked.code, 'unsupported-backend')
+    assert.equal(calls.archive, 1)
+    assert.equal(calls.delete, 1)
+
+    const invalidPlan = await pluginHost.buildPlan('../outside')
+    assert.equal(invalidPlan.exists, false)
+    assert.equal(invalidPlan.blockCode, 'invalid-id')
+    const invalidErase = await pluginHost.erase('../outside')
+    assert.equal(invalidErase.ok, false)
+    assert.equal(invalidErase.code, 'invalid-id')
+    const missingPlan = await pluginHost.buildPlan('session-missing')
+    assert.equal(missingPlan.exists, false)
+    assert.equal(missingPlan.blockCode, 'not-found')
+    const missingErase = await pluginHost.erase('session-missing')
+    assert.equal(missingErase.ok, false)
+    assert.equal(missingErase.code, 'not-found')
+    assert.equal(calls.delete, 1)
+  } finally {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
+})
+
 await check('client registration surface', async () => {
   const registrations = []
   const sandbox = {
