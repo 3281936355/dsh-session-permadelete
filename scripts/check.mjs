@@ -40,6 +40,9 @@ await check('manifest and public files', () => {
   assert.equal(pkg.exports?.['.'], './index.js')
   assert.equal(pkg.exports?.['./client'], './client.js')
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes('CHANGELOG.md'))
+  // Release checks stay in the repository only. Shipping them made the
+  // marketplace's static scanner report child_process/vm as plugin capabilities.
+  assert.ok(!pkg.files.includes('scripts'), 'development checks must not be published')
   for (const file of [
     'index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'README.md', 'CHANGELOG.md',
     'LICENSE', 'locale/en.json', 'locale/zh.json', 'screenshots.json',

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 — 2026-12-31
 
 - Add dependency-free release checks and a CI workflow for manifest, helper
   logic, client registration surface, and sensitive-data hygiene.
@@ -8,6 +8,9 @@
   deletion, exclusive attachment cleanup, schedules, cache, and notifications.
 - Add a cleaned-up screenshot of the session menu to the README and marketplace
   gallery.
+- Keep the release checks in the repository only, not in the published package;
+  this also keeps the marketplace's static capability scan limited to the
+  plugin's actual runtime files.
 
 ## 1.1.0 — 2026-12-30
 
