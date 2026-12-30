@@ -52,7 +52,7 @@
 
 - Host 入口 `index.js` 不依赖已安装的 `@deepseek-ai/*` npm 包，因而可以作为无构建的本地 bundle / GitHub 源插件运行。
 - 由于 DSH 的 Remote 通常由 Typert 编译器生成，本地 JavaScript 插件在 `client.js` 里手写了与 Host `@Remote` 标记等价的 strict descriptor；Host 端在 0.4.0-rc.2 中走 Gateway 的 SRC 发现路径，Client 使用 `remote:sessionPermadelete` 关联服务键。
-- 清理顺序：读取并规划 → 归档根会话（让界面清空当前视图）→ 释放内存中存活的 Agent → 采集附件引用并与其他会话比对 → `workspaceRegistry.deleteSession()`（停止任务、加写锁、删除会话日志、清理工作区/归档/置顶引用）→ 清理剩余定时任务、投影缓存与独占附件 → 通知客户端移除。
+- 清理顺序：读取并规划 → 归档根会话（让界面清空当前视图）→ 释放内存中存活的 Agent → 采集附件引用并与其他会话比对 → `workspaceRegistry.deleteSession()`（停止任务、加写锁、删除会话日志、清理工作区/归档/置顶引用）→ 清理剩余定时任务，并在删除附件前再次比对仍打开的会话 → 清理投影缓存与独占附件 → 通知客户端移除。
 - 访问范围：读取会话日志、投影缓存和附件引用；删除相关会话数据与独占附件；读取 `DSH_HOME` 定位本地文件。不发起网络请求，不写入工作区里的业务文件。
 
 ## English

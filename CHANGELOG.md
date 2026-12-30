@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.3 — 2026-12-31
+
+- Recheck Sessions that are still open immediately before attachment cleanup,
+  preserving content-addressed attachments that another live Session commits a
+  new reference to while the official deletion is running.
+- Cover this race with a mock-service test that adds the late reference during
+  `workspaceRegistry.deleteSession()`.
+
 ## 1.1.2 — 2026-12-31
 
 - Explain common official deletion failures (a session still owned by another

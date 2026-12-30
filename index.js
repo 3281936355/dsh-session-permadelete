@@ -682,6 +682,35 @@ function createHost(ctx) {
       const deletedSet = new Set(removedIds)
       await deleteSchedulesFor(removedIds, warnings)
 
+      // Another open Session can commit a new reference to a candidate while
+      // the official deletion is running. Check the Sessions that are still
+      // live right before removing attachment objects.
+      if (attachmentScanOk && candidateAttachments.size > 0 && typeof sessionStore.list === 'function') {
+        let liveSessions
+        try {
+          liveSessions = sessionStore.list()
+        } catch (error) {
+          attachmentScanOk = false
+          warnings.push(`无法读取仍打开的会话，附件未清理：${errorMessage(error)}`)
+        }
+        if (attachmentScanOk) {
+          for (const session of liveSessions) {
+            const id = session?.id ?? session?.header?.id
+            if (deletedSet.has(id)) continue
+            try {
+              const refs = new Set()
+              for (const event of session.snapshotEvents()) await collectAttachmentIds(event, refs)
+              for (const ref of refs) candidateAttachments.delete(ref)
+              if (candidateAttachments.size === 0) break
+            } catch (error) {
+              attachmentScanOk = false
+              warnings.push(`无法确认仍打开的会话是否引用附件，附件未清理：${errorMessage(error)}`)
+              break
+            }
+          }
+        }
+      }
+
       // Attachments are deleted only after the entire deletion set is known gone.
       if (attachmentScanOk) {
         for (const [attachment, variants] of candidateAttachments) {

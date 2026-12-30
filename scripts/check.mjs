@@ -141,14 +141,17 @@ await check('host erase orchestration', async () => {
     const subagentId = 'session-subagent'
     const sideId = 'session-side'
     const otherId = 'session-other'
+    const liveId = 'session-live'
     const imageOnly = 'a'.repeat(64)
     const fileOnly = 'b'.repeat(64)
     const sharedImage = 'c'.repeat(64)
+    const lateImage = 'd'.repeat(64)
     const headers = {
       [rootId]: { id: rootId, isSeeded: false, createdAt: 1 },
       [subagentId]: { id: subagentId, isSeeded: false, createdAt: 2, parentSession: rootId, origin: 'subagent' },
       [sideId]: { id: sideId, isSeeded: false, createdAt: 3, parentSession: rootId, origin: 'side' },
       [otherId]: { id: otherId, isSeeded: false, createdAt: 4 },
+      [liveId]: { id: liveId, isSeeded: false, createdAt: 5 },
     }
     const snapshots = new Map(Object.entries(headers).map(([id, header]) => [id, {
       header, eventCount: 1, sizeBytes: 100,
@@ -160,10 +163,11 @@ await check('host erase orchestration', async () => {
       attachmentId: `sha256:${fileOnly}`, bytes: 20, name: 'report.txt',
     } }
     const events = new Map([
-      [rootId, [{ type: 'user/message', data: { content: [imageRef(imageOnly), imageRef(sharedImage)] } }]],
+      [rootId, [{ type: 'user/message', data: { content: [imageRef(imageOnly), imageRef(sharedImage), imageRef(lateImage)] } }]],
       [subagentId, []],
       [sideId, [{ type: 'user/message', data: { content: [fileRef] } }]],
       [otherId, [{ type: 'user/message', data: { content: [imageRef(sharedImage)] } }]],
+      [liveId, []],
     ])
     const persistence = {
       capabilities: () => ({ delete: true }),
@@ -182,7 +186,9 @@ await check('host erase orchestration', async () => {
       },
     }
     const agents = { get: () => undefined }
-    const sessions = { get: () => undefined }
+    const liveEvents = []
+    const liveSessions = new Map([[liveId, { id: liveId, snapshotEvents: () => liveEvents }]])
+    const sessions = { get: id => liveSessions.get(id), list: () => [...liveSessions.values()] }
     const archived = new Set()
     const pinned = new Set([rootId])
     const workspaceCalls = { archive: [], delete: [] }
@@ -204,6 +210,9 @@ await check('host erase orchestration', async () => {
       deleteSession: async id => {
         workspaceCalls.delete.push(id)
         const gone = [rootId, subagentId, sideId]
+        // Simulate another open Session committing a new reference while the
+        // official deletion is still running.
+        liveEvents.push({ type: 'user/message', data: { content: [imageRef(lateImage)] } })
         for (const member of gone) {
           snapshots.delete(member)
           archived.delete(member)
@@ -249,6 +258,7 @@ await check('host erase orchestration', async () => {
     }
     const imageOnlyPath = writeFixture(path.join('objects', imageOnly.slice(0, 2), imageOnly))
     const sharedImagePath = writeFixture(path.join('objects', sharedImage.slice(0, 2), sharedImage))
+    const lateImagePath = writeFixture(path.join('objects', lateImage.slice(0, 2), lateImage))
     const fileAliasPath = writeFixture(path.join('files', fileOnly.slice(0, 2), fileOnly, 'report.txt'))
     const fileObjectPath = writeFixture(path.join('file-objects', fileOnly.slice(0, 2), fileOnly))
     const cacheDir = path.join(tempRoot, 'storages', 'session_projcache', 'sessions')
@@ -261,7 +271,7 @@ await check('host erase orchestration', async () => {
     assert.equal(plan.canDelete, true)
     assert.equal(plan.hiddenDescendants, 2)
     assert.equal(plan.scheduleCount, 2)
-    assert.equal(plan.attachmentCount, 3)
+    assert.equal(plan.attachmentCount, 4)
 
     const result = await pluginHost.erase(rootId)
     assert.equal(result.ok, true, JSON.stringify(result))
@@ -278,10 +288,11 @@ await check('host erase orchestration', async () => {
     assert.deepEqual(workspaceEntityState.members, [otherId])
     assert.equal(archived.size, 0)
     assert.equal(pinned.size, 0)
-    assert.deepEqual([...snapshots.keys()], [otherId])
+    assert.deepEqual([...snapshots.keys()], [otherId, liveId])
     assert.deepEqual(scheduleTasks.map(task => task.id), ['task-other', 'task-new'])
     assert.equal(existsSync(imageOnlyPath), false)
     assert.equal(existsSync(sharedImagePath), true)
+    assert.equal(existsSync(lateImagePath), true)
     assert.equal(existsSync(fileAliasPath), false)
     assert.equal(existsSync(fileObjectPath), false)
     assert.equal(existsSync(cachePath), false)
