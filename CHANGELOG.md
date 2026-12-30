@@ -4,6 +4,8 @@
 
 - Add dependency-free release checks and a CI workflow for manifest, helper
   logic, client registration surface, and sensitive-data hygiene.
+- Add a cleaned-up screenshot of the session menu to the README and marketplace
+  gallery.
 
 ## 1.1.0 — 2026-12-30
 
