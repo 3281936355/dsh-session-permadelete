@@ -259,6 +259,17 @@ async function eventCountOf(persistence, snapshot) {
   }
 }
 
+/** Best-effort display size for a persisted Session. */
+async function snapshotBytes(snapshot, sessionId) {
+  if (typeof snapshot.sizeBytes === 'number') return snapshot.sizeBytes
+  try {
+    const dir = sessionDirOf(snapshot, sessionId)
+    return dir === undefined ? 0 : await pathSize(dir)
+  } catch {
+    return 0
+  }
+}
+
 /**
  * Hidden conversations belong to the conversation that owns them. Visible
  * forks/rewinds are independent rows and are deliberately not cascaded.
@@ -304,7 +315,8 @@ function findAgentLifecycle(ctx, sessionId) {
  * Ask AgentLoop's own lifecycle owner to stop and drain the Agent. This uses
  * the same effect cleanup that runs when its owning plugin unloads, so it
  * releases the Session writer and removes the Session from the live registry.
- * No public delete/dispose-Agent API exists in DSH 0.3.0-rc.5.
+ * No public dispose-Agent API exists in DSH 0.4.0-rc.2; official session
+ * deletion still expects the writer to be released before its lock step.
  */
 async function disposeLiveAgent(ctx, sessionId) {
   const agent = ctx.agents.get(sessionId)
@@ -344,6 +356,30 @@ function createHost(ctx) {
     return catalog.filter(task => task.target?.kind === 'session' && wanted.has(task.target.sessionId))
   }
 
+  /** Remove schedules still naming the ids after the framework's stop dispatch. */
+  async function deleteSchedulesFor(ids, warnings) {
+    if (ids.length === 0) return 0
+    const schedule = ctx.get('schedule')
+    if (schedule === undefined) return 0
+    let tasks
+    try {
+      tasks = await scheduleTasksFor(ids)
+    } catch (error) {
+      warnings.push(`未能读取定时任务：${errorMessage(error)}`)
+      return 0
+    }
+    let removed = 0
+    for (const task of tasks) {
+      try {
+        await schedule.edit({ id: task.id, action: 'delete' })
+        removed++
+      } catch (error) {
+        warnings.push(`定时任务「${task.title}」未能移除：${errorMessage(error)}`)
+      }
+    }
+    return removed
+  }
+
   async function buildPlan(sessionId) {
     if (!isSafeId(sessionId)) {
       return { exists: false, canDelete: false, sessionId: String(sessionId), blockCode: 'invalid-id' }
@@ -363,8 +399,15 @@ function createHost(ctx) {
     let sizeBytes = 0
     let live = false
     const attachmentIds = new Set()
+    const workspace = ctx.get('workspaceRegistry')
+    const canBackendDelete = persistence.capabilities?.().delete === true
+      && typeof workspace?.deleteSession === 'function'
     let blockCode
     let reason
+    if (!canBackendDelete) {
+      blockCode = 'unsupported-backend'
+      reason = '当前 DSH 会话存储不支持永久删除，或缺少 workspaceRegistry.deleteSession()。'
+    }
     for (const id of ids) {
       const snapshot = snapshots.get(id) ?? await persistence.stat(id)
       if (snapshot === undefined) continue
@@ -375,13 +418,7 @@ function createHost(ctx) {
       } catch {
         // A count is informative only; deletion will surface unreadable logs.
       }
-      try {
-        const dir = sessionDirOf(snapshot, id)
-        if (dir !== undefined) sizeBytes += await pathSize(dir)
-      } catch (error) {
-        blockCode = error?.code === 'UNSUPPORTED_BACKEND' ? 'unsupported-backend' : 'layout-mismatch'
-        reason = errorMessage(error)
-      }
+      sizeBytes += await snapshotBytes(snapshot, id)
       try {
         for (const ref of await attachmentsInSession(persistence, id)) attachmentIds.add(ref)
       } catch {
@@ -397,7 +434,6 @@ function createHost(ctx) {
     }
 
     let canDelete = blockCode === undefined
-    if (!canDelete && reason === undefined) reason = '会话存储布局无法识别。'
     return {
       exists: true,
       sessionId,
@@ -453,6 +489,14 @@ function createHost(ctx) {
       if (root === undefined) {
         return { ok: false, code: 'not-found', message: '会话不存在，可能已经被删除。' }
       }
+      const workspace = ctx.get('workspaceRegistry')
+      if (persistence.capabilities?.().delete !== true || typeof workspace?.deleteSession !== 'function') {
+        return {
+          ok: false,
+          code: 'unsupported-backend',
+          message: '当前 DSH 版本或会话存储不支持永久删除（需要 DSH 0.4.0-rc.2 及以上，并使用支持删除的后端）。',
+        }
+      }
 
       const all = await persistence.list()
       const headers = new Map(all.map(item => [item.header.id, item.header]))
@@ -461,10 +505,9 @@ function createHost(ctx) {
       const idSet = new Set(ids)
       const initialSnapshots = new Map(all.map(item => [item.header.id, item]))
       initialSnapshots.set(sessionId, root)
-      const workspace = ctx.get('workspaceRegistry')
-      const archivedBefore = new Set(workspace?.archivedSessionIds ?? [])
-      const pinnedBefore = new Set(workspace?.pinnedSessionIds ?? [])
-      const archivedByUs = []
+      const archivedBefore = new Set(workspace.archivedSessionIds ?? [])
+      const pinnedBefore = new Set(workspace.pinnedSessionIds ?? [])
+      let archivedRootByUs = false
       const warnings = []
       const summary = {
         sessions: 0,
@@ -476,60 +519,54 @@ function createHost(ctx) {
         workspaceLinks: 0,
         liveDisposed: 0,
       }
+      for (const id of ids) {
+        const snapshot = initialSnapshots.get(id)
+        if (snapshot !== undefined) summary.bytes += await snapshotBytes(snapshot, id)
+      }
+      for (const entity of workspace.list()) {
+        if (entity.sessionIds.some(id => idSet.has(id))) summary.workspaceLinks++
+      }
 
-      const rollbackArchives = async () => {
-        if (workspace === undefined) return
-        for (const id of [...archivedByUs].reverse()) {
-          try {
-            await workspace.unarchiveSession(id)
-            if (pinnedBefore.has(id)) await workspace.pinSession(id)
-          } catch {
-            // Best effort: the original error remains the actionable one.
-          }
+      const rollbackArchive = async () => {
+        if (!archivedRootByUs) return
+        try {
+          await workspace.unarchiveSession(sessionId)
+          if (pinnedBefore.has(sessionId)) await workspace.pinSession(sessionId)
+        } catch {
+          // Best effort: the original error remains the actionable one.
         }
       }
 
-      let scheduleTasks = []
+      let initialScheduleCount = 0
       try {
-        scheduleTasks = await scheduleTasksFor(ids)
+        initialScheduleCount = (await scheduleTasksFor(ids)).length
       } catch (error) {
         warnings.push(`未能读取定时任务：${errorMessage(error)}`)
       }
-      summary.schedules = scheduleTasks.length
+      summary.schedules = initialScheduleCount
 
-      if (workspace !== undefined) {
+      // Archive just the root first: the desktop UI clears its main view when
+      // the current Session enters the archive set. The official deletion below
+      // removes this archive state again for every Session it deletes.
+      if (!archivedBefore.has(sessionId)) {
         try {
-          for (const id of ids) {
-            if (archivedBefore.has(id)) continue
-            await workspace.archiveSession(id, { stopActivity: true })
-            archivedByUs.push(id)
-          }
+          await workspace.archiveSession(sessionId, { stopActivity: true })
+          archivedRootByUs = true
         } catch (error) {
-          await rollbackArchives()
           return { ok: false, code: 'archive-failed', message: `无法停止会话相关任务：${errorMessage(error)}` }
         }
       }
 
-      // Stop and drain every live Agent first, releasing its Session writer.
+      // AgentLoop intentionally exposes no public "dispose this live Agent"
+      // capability. Releasing every live writer before asking the official
+      // deletion API to take its cross-process write locks is still required.
       try {
         for (const id of ids) {
           if (await disposeLiveAgent(ctx, id)) summary.liveDisposed++
         }
       } catch (error) {
-        await rollbackArchives()
+        await rollbackArchive()
         return { ok: false, code: 'stop-failed', message: errorMessage(error) }
-      }
-
-      // Archive stops active deliveries; remove paused/ended rows that still name a deleted Session.
-      const schedule = ctx.get('schedule')
-      if (schedule !== undefined) {
-        for (const task of scheduleTasks) {
-          try {
-            await schedule.edit({ id: task.id, action: 'delete' })
-          } catch (error) {
-            warnings.push(`定时任务「${task.title}」未能移除：${errorMessage(error)}`)
-          }
-        }
       }
 
       // Attachment objects are content-addressed and can be shared by forks.
@@ -569,64 +606,65 @@ function createHost(ctx) {
         }
       }
 
-      const removedIds = []
-      const failures = []
-      const projectDirs = new Set()
-      const cacheCandidates = new Set(ids)
-
-      for (const id of ids) {
+      // The framework owns deletion-set collection, write locks, cross-process
+      // safety, stop dispatch, backend deletion, workspace/archive/pin cleanup
+      // and the workspace/session-deleted announcement.
+      let removedIds = []
+      let deleteError
+      try {
+        removedIds = [...await workspace.deleteSession(sessionId)]
+      } catch (error) {
+        deleteError = error
         try {
-          let fresh
-          let statKnown = true
-          try {
-            fresh = await persistence.stat(id)
-          } catch (error) {
-            statKnown = false
-            warnings.push(`无法读取 ${id} 的最新状态，继续尝试清理已知文件：${errorMessage(error)}`)
-          }
-          const snapshot = fresh ?? initialSnapshots.get(id)
-          const dir = sessionDirOf(snapshot, id)
-          if (dir !== undefined) {
-            projectDirs.add(path.dirname(dir))
-            summary.bytes += await pathSize(dir)
-            await fs.rm(dir, { recursive: true, force: true })
-            removedIds.push(id)
-          } else if (statKnown && fresh === undefined) {
-            // An unmaterialized Session has no log directory; its live state is already gone.
-            removedIds.push(id)
-          } else if (!statKnown) {
-            failures.push(`${id}：无法确认会话状态，文件未删除。`)
-          }
-        } catch (error) {
-          failures.push(`${id}：${errorMessage(error)}`)
-        }
-      }
-      for (const projectDir of projectDirs) {
-        try {
-          await fs.rmdir(projectDir)
-        } catch {
-          // Not empty or already removed; both are fine.
-        }
-      }
-
-      summary.cacheFiles = await removeMatchingCacheFiles([...cacheCandidates])
-
-      if (workspace !== undefined) {
-        for (const id of ids) {
-          try {
-            if (workspace.archivedSessionIds.includes(id)) await workspace.unarchiveSession(id)
-            if (workspace.pinnedSessionIds.includes(id)) await workspace.unpinSession(id)
-            for (const entity of workspace.list()) {
-              if (!entity.sessionIds.includes(id)) continue
-              await entity.detachSession(id)
-              summary.workspaceLinks++
+          const gone = []
+          for (const id of ids) {
+            try {
+              if (await persistence.stat(id) === undefined) gone.push(id)
+            } catch {
+              // Unknown state: do not claim the Session is gone.
             }
-          } catch (error) {
-            warnings.push(`未能清理工作区关联：${errorMessage(error)}`)
           }
+          removedIds = gone
+        } catch {
+          // Leave removedIds empty and report the original failure.
         }
       }
 
+      if (deleteError !== undefined) {
+        // Restore the pre-call archive/pin state for any Session that survived.
+        await rollbackArchive()
+        if (removedIds.length === 0) {
+          return { ok: false, code: 'delete-failed', message: `会话删除失败：${errorMessage(deleteError)}` }
+        }
+        // A partial deletion can remove descendants before the root fails.
+        summary.sessions = removedIds.length
+        summary.hiddenDescendants = Math.max(0, removedIds.length - (removedIds.includes(sessionId) ? 1 : 0))
+        const cacheCandidates = new Set(removedIds)
+        summary.cacheFiles = await removeMatchingCacheFiles([...cacheCandidates])
+        await deleteSchedulesFor(removedIds, warnings)
+        for (const id of removedIds) {
+          try {
+            if (await persistence.stat(id) === undefined) ctx.emit('api-session/removed', id)
+          } catch {
+            // Best effort for a partially deleted set.
+          }
+        }
+        return {
+          ok: false,
+          code: 'partial-failure',
+          message: `会话删除只完成了一部分：${errorMessage(deleteError)}`,
+          summary,
+          removedSessionIds: removedIds,
+          warnings,
+        }
+      }
+
+      summary.sessions = removedIds.length
+      summary.hiddenDescendants = Math.max(0, removedIds.length - (removedIds.includes(sessionId) ? 1 : 0))
+      const deletedSet = new Set(removedIds)
+      await deleteSchedulesFor(removedIds, warnings)
+
+      // Attachments are deleted only after the entire deletion set is known gone.
       if (attachmentScanOk) {
         for (const [attachment, variants] of candidateAttachments) {
           const match = ATTACHMENT_ID.exec(attachment)
@@ -663,11 +701,11 @@ function createHost(ctx) {
       // Give that write a moment to settle, remove a late checkpoint, and do
       // not claim success while a cache file for a deleted Session still exists.
       if (summary.liveDisposed > 0) await new Promise(resolve => setTimeout(resolve, 60))
-      summary.cacheFiles += await removeMatchingCacheFiles([...cacheCandidates])
-      const cacheLeft = await matchingCacheFiles([...cacheCandidates])
+      summary.cacheFiles = await removeMatchingCacheFiles([...deletedSet])
+      const cacheLeft = await matchingCacheFiles([...deletedSet])
       if (cacheLeft.length > 0) warnings.push(`投影缓存未完全清理：${cacheLeft.map(file => path.basename(file)).join('、')}`)
 
-      for (const id of ids) {
+      for (const id of removedIds) {
         try {
           if (await persistence.stat(id) === undefined) ctx.emit('api-session/removed', id)
         } catch {
@@ -675,20 +713,6 @@ function createHost(ctx) {
         }
       }
 
-      summary.sessions = removedIds.length
-      summary.hiddenDescendants = Math.max(0, removedIds.length - (removedIds.includes(sessionId) ? 1 : 0))
-      const allRemoved = removedIds.length === ids.length && failures.length === 0
-      if (!allRemoved) {
-        // Some live state or files may remain; do not report success.
-        return {
-          ok: false,
-          code: 'partial-failure',
-          message: failures.length > 0 ? `部分会话文件无法删除：${failures.join('；')}` : '部分会话状态未能删除，请重试。',
-          summary,
-          removedSessionIds: removedIds,
-          warnings,
-        }
-      }
       return {
         ok: true,
         sessionId,
@@ -698,7 +722,6 @@ function createHost(ctx) {
       }
     })
   }
-
   return { buildPlan, erase, flush: () => queue }
 }
 
@@ -722,7 +745,7 @@ class SessionEraser {
   }
 }
 
-// DSH 0.3.0-rc.5 builds ordinary TypeScript packages into generated typert
+// DSH 0.4.0-rc.2 builds ordinary TypeScript packages into generated typert
 // artifacts. Local bundles are plain JavaScript, so publish the same version-1
 // method markers that the @Remote decorator would install, allowing Gateway
 // source-mode dispatch to discover the methods.

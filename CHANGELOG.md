@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.1.0 — 2026-12-30
+
+- Require DSH `^0.4.0-rc.2` and use the official
+  `workspaceRegistry.deleteSession()` API for session-history deletion, write
+  locks, subagent/side-conversation cascading, and workspace, archive, and pin
+  cleanup.
+- Keep the plugin-owned cleanup for targeted schedules, projection-cache
+  files, exclusive image/file attachments, and client removal notifications.
+- Use the `remote:sessionPermadelete` associated service key in the Client.
+- Document the marketplace listing, installation paths, and access scope.
+
+## 1.0.0 — 2026-12-24
+
+- Initial public release: permanent session deletion from the session row
+  menu, with hidden subagent/side-conversation cleanup, workspace and schedule
+  cleanup, projection-cache cleanup, and exclusive attachment cleanup.

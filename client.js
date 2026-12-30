@@ -485,7 +485,7 @@ window.__ModuleLoader__.load({
             // Dynamic Remote namespaces are services in their own right. They
             // mount after $mount() and are resolved by ctx.get() here because
             // they cannot be listed in this plugin's initial inject array.
-            const namespace = ctx.get('remote.sessionPermadelete');
+            const namespace = ctx.get('remote:sessionPermadelete');
             if (!namespace) return { ok: false, message: 'sessionPermadelete Remote namespace is unavailable' };
             const result = await namespace[method](...args);
             if (result.ok) return { ok: true, value: result.value };
