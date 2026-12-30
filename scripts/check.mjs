@@ -40,11 +40,15 @@ await check('manifest and public files', () => {
   assert.equal(pkg.exports?.['.'], './index.js')
   assert.equal(pkg.exports?.['./client'], './client.js')
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes('CHANGELOG.md'))
+  assert.ok(pkg.files.includes('README.en.md'))
+  assert.match(read('README.md'), /[\u4e00-\u9fff]/)
+  assert.doesNotMatch(read('README.en.md'), /[\u4e00-\u9fff]/,
+    'README.en.md must stay English so the marketplace detects the English locale')
   // Release checks stay in the repository only. Shipping them made the
   // marketplace's static scanner report child_process/vm as plugin capabilities.
   assert.ok(!pkg.files.includes('scripts'), 'development checks must not be published')
   for (const file of [
-    'index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'README.md', 'CHANGELOG.md',
+    'index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'README.md', 'README.en.md', 'CHANGELOG.md',
     'LICENSE', 'locale/en.json', 'locale/zh.json', 'screenshots.json',
   ]) mustExist(file)
 })
@@ -405,7 +409,7 @@ await check('no personal data in tracked files', () => {
     new RegExp('github' + '_pat_[A-Za-z0-9_]'),
   ]
   const files = [
-    'package.json', 'README.md', 'index.js', 'client.js', 'cordis.patch.yml', 'CHANGELOG.md',
+    'package.json', 'README.md', 'README.en.md', 'index.js', 'client.js', 'cordis.patch.yml', 'CHANGELOG.md',
     'LICENSE', 'screenshots.json', 'locale/en.json', 'locale/zh.json', 'scripts/check.mjs',
   ]
   for (const file of files) {

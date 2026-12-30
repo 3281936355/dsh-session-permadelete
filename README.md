@@ -4,6 +4,8 @@
 
 已上架 [DSH 插件市场](https://awesome-dsh-plugin.com/zh/p/3281936355/dsh-session-permadelete/)；需要 **DSH 0.4.0-rc.2 或更高的 0.4.x**。
 
+[English README](README.en.md)
+
 ![永久删除会话确认框](assets/screenshot-dialog.png)
 
 ## 使用
@@ -54,16 +56,6 @@
 - 由于 DSH 的 Remote 通常由 Typert 编译器生成，本地 JavaScript 插件在 `client.js` 里手写了与 Host `@Remote` 标记等价的 strict descriptor；Host 端在 0.4.0-rc.2 中走 Gateway 的 SRC 发现路径，Client 使用 `remote:sessionPermadelete` 关联服务键。
 - 清理顺序：读取并规划 → 归档根会话（让界面清空当前视图）→ 释放内存中存活的 Agent → 采集附件引用并与其他会话比对 → `workspaceRegistry.deleteSession()`（停止任务、加写锁、删除会话日志、清理工作区/归档/置顶引用）→ 清理剩余定时任务，并在删除附件前再次比对仍打开的会话 → 清理投影缓存与独占附件 → 通知客户端移除。
 - 访问范围：读取会话日志、投影缓存和附件引用；删除相关会话数据与独占附件；读取 `DSH_HOME` 定位本地文件。不发起网络请求，不写入工作区里的业务文件。
-
-## English
-
-Permanently delete a local JSONL DSH session from its **⋯** menu with **Delete session permanently…**. After the confirmation dialog, the plugin removes the selected session and its hidden subagent/side conversations, its session history and metadata, projection cache, workspace links, archive/pin markers, schedules targeting it, and image/file attachments that do not appear in any other session record.
-
-This plugin requires **DSH 0.4.0-rc.2 or later within 0.4.x** (`engines.dsh: ^0.4.0-rc.2`). It is listed on the [DSH plugin marketplace](https://awesome-dsh-plugin.com/p/3281936355/dsh-session-permadelete/); install it from the marketplace or with `dsh plugin --profile <profile> add github:3281936355/dsh-session-permadelete`.
-
-Session history deletion, write locks, subagent/side-conversation cascading, and workspace/archive/pin cleanup are handled by DSH's official `workspaceRegistry.deleteSession()` API. A delete-capable persistence backend is required (the shipped JSONL backend supports it; SQLite currently does not). Releasing an ordinary live Agent before the official deletion — including an idle but still-open session — still relies on AgentLoop's internal `agentLoop.lifecycle(<session-id>)` effect name in DSH 0.4.0-rc.2; if a later 0.4.x changes that name, the plugin stops before deleting any logs and asks for a restart instead of leaving a half-deleted session.
-
-The plugin leaves workspace files, independent forks, attachments still referenced by other session records, DSH's request-image cache, and other plugins' private data untouched. Deletion is irreversible. Attachments held only in another open session's unsent draft are not visible to the Host and may need to be re-uploaded if the content hash is shared. It reads session logs, projection cache and attachment references, deletes the related session data and exclusive attachments, and reads `DSH_HOME` to locate local files; it makes no network requests and writes no workspace business files.
 
 ## License
 

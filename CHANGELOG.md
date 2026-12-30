@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.4 — 2026-12-31
+
+- Split the English documentation into a sibling `README.en.md`, which the
+  marketplace's README probe recognizes as the counterpart language. English
+  marketplace pages can now show the full English usage and compatibility
+  documentation instead of the Chinese README with a "Chinese only" notice.
+- Add release checks for the bilingual README pair and the English file's
+  language detection.
+
 ## 1.1.3 — 2026-12-31
 
 - Recheck Sessions that are still open immediately before attachment cleanup,
